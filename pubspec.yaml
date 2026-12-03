@@ -12,9 +12,7 @@ dependencies:
   flutter:
     sdk: flutter
 
-  flutter_sensors:
-    path: ../flutter_sensors
-
+  flutter_sensors: ^1.0.1
   sensors_plus: ^7.1.1
   vector_math: ^2.4.3
 
