@@ -1,9 +1,8 @@
 import 'dart:async';
-import 'dart:math';
 
 import 'package:sensors_plus/sensors_plus.dart';
-import 'package:vector_math/vector_math.dart';
 
+import 'compass_math.dart';
 import 'compass_ui.dart';
 
 part 'compass.dart';

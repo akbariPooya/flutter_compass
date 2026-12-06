@@ -12,8 +12,12 @@ class _Compass {
 
   final List<_CompassStreamSubscription> _updatesSubscriptions = [];
 
+  final List<StreamController<CompassModel>> _activeControllers = [];
+
   final StreamController<double> _internalUpdateController =
       StreamController<double>.broadcast();
+
+  bool _sensorFailed = false;
 
   /// Starts the compass updates.
   Stream<CompassModel> compassUpdates(Duration interval, double azimuthFix) {
@@ -51,6 +55,7 @@ class _Compass {
         _startSensor();
       },
       onCancel: () {
+        _activeControllers.remove(compassStreamController);
         compassStreamSubscription!.subscription.cancel();
         _updatesSubscriptions.remove(compassStreamSubscription);
 
@@ -59,6 +64,7 @@ class _Compass {
         }
       },
     );
+    _activeControllers.add(compassStreamController);
 
     return compassStreamController.stream;
   }
@@ -73,7 +79,7 @@ class _Compass {
   void _startSensor() async {
     final bool isAvailable = await isCompassAvailable;
 
-    if (!isAvailable) {
+    if (!isAvailable || _updatesSubscriptions.isEmpty || _sensorStarted()) {
       return;
     }
 
@@ -81,6 +87,8 @@ class _Compass {
   }
 
   void _startCompassSensors() {
+    _sensorFailed = false;
+
     _accelerometerSubscription = accelerometerEventStream(
       samplingPeriod: SensorInterval.uiInterval,
     ).listen(
@@ -88,9 +96,7 @@ class _Compass {
         _lastAccelerometerEvent = event;
         _tryComputeAzimuth();
       },
-      onError: (_) {
-        _stopSensor();
-      },
+      onError: _failSensors,
       cancelOnError: false,
     );
 
@@ -101,11 +107,21 @@ class _Compass {
         _lastMagnetometerEvent = event;
         _tryComputeAzimuth();
       },
-      onError: (_) {
-        _stopSensor();
-      },
+      onError: _failSensors,
       cancelOnError: false,
     );
+  }
+
+  void _failSensors(Object error, StackTrace stackTrace) {
+    if (_sensorFailed) return;
+    _sensorFailed = true;
+    _stopSensor();
+
+    for (final StreamController<CompassModel> controller
+        in List<StreamController<CompassModel>>.from(_activeControllers)) {
+      if (controller.isClosed) continue;
+      controller.addError(error, stackTrace);
+    }
   }
 
   /// Checks if the sensors have been started.
@@ -158,53 +174,14 @@ class _Compass {
     AccelerometerEvent accelerometer,
     MagnetometerEvent magnetometer,
   ) {
-    final Vector3 gravity = Vector3(
+    return computeAzimuth(
       accelerometer.x,
       accelerometer.y,
       accelerometer.z,
-    );
-
-    final Vector3 magnetic = Vector3(
       magnetometer.x,
       magnetometer.y,
       magnetometer.z,
     );
-
-    if (gravity.length == 0 || magnetic.length == 0) {
-      return null;
-    }
-
-    gravity.normalize();
-    magnetic.normalize();
-
-    /// East vector = magnetic x gravity
-    final Vector3 east = magnetic.cross(gravity);
-
-    if (east.length == 0) {
-      return null;
-    }
-
-    east.normalize();
-
-    /// North vector = gravity x east
-    final Vector3 north = gravity.cross(east);
-
-    if (north.length == 0) {
-      return null;
-    }
-
-    north.normalize();
-
-    /// Equivalent to Android SensorManager.getOrientation()[0]
-    final double azimuthRadians = atan2(east.y, north.y);
-
-    double azimuthDegrees = degrees(azimuthRadians);
-
-    if (azimuthDegrees < 0) {
-      azimuthDegrees += 360;
-    }
-
-    return azimuthDegrees;
   }
 
   void dispose() {
